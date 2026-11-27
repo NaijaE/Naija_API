@@ -53,7 +53,7 @@ export async function startView(user, campaignId) {
     if (await Campaign.exists({ _id: campaignId, ...liveFilter })) throw httpError(403, WRONG_PACKAGE_MESSAGE)
     throw httpError(404, 'This video is not available.')
   }
-  if (await ViewSession.exists({ user: user._id, campaign: campaign._id, status: 'COMPLETED' })) throw httpError(409, 'You have already watched this video.')
+  if (await ViewSession.exists({ user: user._id, campaign: campaign._id, status: 'COMPLETED', completedDay: lagosDay() })) throw httpError(409, 'You have already watched this video today. You can watch it again tomorrow.')
 
   let vs = await ViewSession.findOne({ user: user._id, status: 'STARTED' })
   if (vs && String(vs.campaign) !== String(campaign._id)) throw httpError(409, 'Finish the video you are currently watching first.')

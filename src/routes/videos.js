@@ -9,6 +9,7 @@ import { validate } from '../middleware/validate.js'
 import { requireAuth, requireMember, requireVerified } from '../middleware/auth.js'
 import { liveFilter, startView, completeView, watchedToday, hasPackage, memberPackageIds, packageFilter } from '../services/rewards.js'
 import { getSettings } from '../services/settings.js'
+import { lagosDay } from '../utils/dates.js'
 
 const r = Router()
 
@@ -35,7 +36,7 @@ r.use(requireAuth, requireVerified, requireMember)
 r.get('/', ah(async (req, res) => {
   const [cfg, watched, packageIds, done, canEarn] = await Promise.all([
     getSettings(), watchedToday(req.user._id), memberPackageIds(req.user._id),
-    ViewSession.find({ user: req.user._id, status: 'COMPLETED' }).select('campaign').lean(),
+    ViewSession.find({ user: req.user._id, status: 'COMPLETED', completedDay: lagosDay() }).select('campaign').lean(),
     hasPackage(req.user._id),
   ])
   // Members with a package only see (and can only earn from) videos of their own package tiers.

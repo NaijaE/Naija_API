@@ -9,4 +9,6 @@ export async function connectDb() {
   console.log('MongoDB connected')
   // The one-view-per-campaign rule lives in the 'oneShotPerCampaign' index (created from the model); drop the older, unnamed one. Safe to run on every start.
   try { await mongoose.connection.collection('viewsessions').dropIndex('user_1_campaign_1') } catch { /* already gone */ }
+  // The rule is now once per campaign per DAY: drop the lifetime version so members can watch the same video again tomorrow.
+  try { await mongoose.connection.collection('viewsessions').dropIndex('oneShotPerCampaign') } catch { /* already gone */ }
 }
