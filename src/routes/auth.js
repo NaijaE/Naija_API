@@ -58,12 +58,12 @@ r.post('/register', ...registerLimit, validate(registerSchema), ah(async (req, r
   const passwordHash = await bcrypt.hash(b.password, 12)
   let user
   for (let i = 0; i < 5 && !user; i++) {
-    try { user = await User.create({ name: b.name, phone, email: b.email, passwordHash, referralCode: referralCode(), referredBy, consentAt: new Date() }) }
+    try { user = await User.create({ name: b.name, phone, email: b.email, passwordHash, referralCode: referralCode(), referredBy, consentAt: new Date(), emailVerified: true, phoneVerified: true }) }
     catch (e) { if (e.code === 11000 && e.keyPattern && e.keyPattern.referralCode) continue; throw e }
   }
   if (!user) throw httpError(500, 'Could not create the account. Try again.')
-  const devCodes = await issueContactCodes(user)
-  res.status(201).json({ token: signToken(user), user: publicUser(user), ...(devCodes ? { devCodes } : {}) })
+  // No verification codes at sign-up: the account is ready to use straight away.
+  res.status(201).json({ token: signToken(user), user: publicUser(user) })
 }))
 
 r.post('/login', ...loginLimit, validate(z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(72) })), ah(async (req, res) => {
