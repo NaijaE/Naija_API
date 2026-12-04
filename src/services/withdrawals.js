@@ -1,4 +1,5 @@
 import { User } from '../models/User.js'
+import { Order } from '../models/Order.js'
 import { Ledger } from '../models/Ledger.js'
 import { Withdrawal } from '../models/Withdrawal.js'
 import { audit } from '../models/AuditLog.js'
@@ -8,14 +9,19 @@ import { lagosDay } from '../utils/dates.js'
 import { naira } from '../utils/money.js'
 import { getSettings } from './settings.js'
 
-// Every member needs this many verified referrals before they can withdraw anything.
+// Every member needs this many referrals who have SUBSCRIBED (bought a package) before they can withdraw anything.
 export const REFERRALS_REQUIRED = 3
-export const verifiedReferralCount = (userId) => User.countDocuments({ referredBy: userId, emailVerified: true, phoneVerified: true })
+export async function subscribedReferralCount(userId) {
+  const ids = await User.find({ referredBy: userId }).distinct('_id')
+  if (!ids.length) return 0
+  return (await Order.distinct('user', { user: { $in: ids }, status: 'PAID', refundDue: { $ne: true } })).length
+}
+export const verifiedReferralCount = subscribedReferralCount // kept so older imports keep working
 
 export async function requestWithdrawal(user, { amountKobo, bankName, accountName, accountNumber }) {
   const cfg = await getSettings()
   const n = await verifiedReferralCount(user._id)
-  if (n < REFERRALS_REQUIRED) throw httpError(403, `To withdraw, you need ${REFERRALS_REQUIRED} verified referrals. You have ${n}.`)
+  if (n < REFERRALS_REQUIRED) throw httpError(403, `To withdraw, you need ${REFERRALS_REQUIRED} referrals who have subscribed to a package. You have ${n}.`)
   if (amountKobo < cfg.minWithdrawalKobo) throw httpError(400, `Minimum withdrawal is ${naira(cfg.minWithdrawalKobo)}.`)
   if (amountKobo <= cfg.withdrawalFeeKobo) throw httpError(400, 'Amount must be higher than the withdrawal fee.')
   if (await Withdrawal.exists({ user: user._id, status: { $in: ['PENDING', 'APPROVED'] } })) throw httpError(409, 'You already have a withdrawal in progress.')

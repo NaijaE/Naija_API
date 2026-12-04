@@ -10,7 +10,7 @@ import { requireAuth, requireMember, requireVerified } from '../middleware/auth.
 import { lagosDay } from '../utils/dates.js'
 import { getSettings, referralRewardsByPackage } from '../services/settings.js'
 import { watchedToday } from '../services/rewards.js'
-import { REFERRALS_REQUIRED } from '../services/withdrawals.js'
+import { REFERRALS_REQUIRED, subscribedReferralCount } from '../services/withdrawals.js'
 import { deleteAccount } from '../services/accountDeletion.js'
 import { validate } from '../middleware/validate.js'
 import { httpError } from '../utils/httpError.js'
@@ -34,11 +34,13 @@ r.post('/delete', byUser(15 * MIN, 5), validate(z.object({
 // Everyone this member referred, with the reward each one produced (from the ledger, so it is exact).
 async function referralList(uid) {
   const [people, rewards] = await Promise.all([
-    User.find({ referredBy: uid }).sort({ createdAt: -1 }).select('name emailVerified phoneVerified referralBonusPaid createdAt').lean(),
+    User.find({ referredBy: uid }).sort({ createdAt: -1 }).select('name referralBonusPaid createdAt').lean(),
     Ledger.find({ user: uid, type: 'REFERRAL_REWARD', referred: { $exists: true } }).select('referred amountKobo').lean(),
   ])
   const paid = new Map(rewards.map((x) => [String(x.referred), x.amountKobo]))
-  return people.map((p) => ({ name: p.name.split(' ')[0], verified: Boolean(p.emailVerified && p.phoneVerified), bonusPaid: p.referralBonusPaid, bonusKobo: paid.get(String(p._id)) || 0, joinedAt: p.createdAt }))
+  // "verified" in the app now means: this person has subscribed (bought a package).
+  const subs = new Set((await Order.distinct('user', { user: { $in: people.map((p) => p._id) }, status: 'PAID', refundDue: { $ne: true } })).map(String))
+  return people.map((p) => ({ name: p.name.split(' ')[0], subscribed: subs.has(String(p._id)), verified: subs.has(String(p._id)), bonusPaid: p.referralBonusPaid, bonusKobo: paid.get(String(p._id)) || 0, joinedAt: p.createdAt }))
 }
 
 r.get('/dashboard', requireVerified, requireMember, ah(async (req, res) => {
@@ -48,7 +50,7 @@ r.get('/dashboard', requireVerified, requireMember, ah(async (req, res) => {
   const [today, refEarn, refCount, refPaid, deposits, withdrawals, paid, recent, watched, referralRows] = await Promise.all([
     Ledger.aggregate([{ $match: { user: uid, lagosDay: day, type: { $in: ['VIDEO_REWARD', 'REFERRAL_REWARD'] } } }, { $group: { _id: null, t: { $sum: '$amountKobo' } } }]),
     Ledger.aggregate([{ $match: { user: uid, type: 'REFERRAL_REWARD' } }, { $group: { _id: null, t: { $sum: '$amountKobo' } } }]),
-    User.countDocuments({ referredBy: uid, emailVerified: true, phoneVerified: true }),
+    subscribedReferralCount(uid),
     User.countDocuments({ referredBy: uid, referralBonusPaid: true }),
     Order.find({ user: uid }).sort({ createdAt: -1 }).limit(20).select('-proof -videoPublicId').lean(),
     Withdrawal.find({ user: uid }).sort({ createdAt: -1 }).limit(20).lean(),
@@ -62,7 +64,7 @@ r.get('/dashboard', requireVerified, requireMember, ah(async (req, res) => {
     balanceKobo: req.user.balanceKobo,
     todayEarningsKobo: today[0]?.t || 0,
     referralEarningsKobo: refEarn[0]?.t || 0,
-    verifiedReferrals: refCount,
+    verifiedReferrals: refCount, subscribedReferrals: refCount, // same number; the old name is what the app reads
     referralsRequiredToWithdraw: REFERRALS_REQUIRED,
     referrals: referralRows,
     referralsWithPackage: refPaid, referralRewards: referralRewardsByPackage(cfg),
